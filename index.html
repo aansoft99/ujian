@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>Scanner LJK Presisi - SMK</title>
+  <script async src="https://opencv.org" onload="onOpenCvReady();"></script>
+  <style>
+    * { box-sizing: border-box; font-family: 'Segoe UI', Arial, sans-serif; }
+    body { background: #121212; color: white; margin: 0; padding: 10px; text-align: center; }
+    .card { max-width: 580px; margin: auto; background: #1e1e24; padding: 16px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.4); }
+    
+    input, select { width: 100%; padding: 11px; margin: 5px 0; border: 1px solid #444; border-radius: 8px; background: #2b2b36; color: white; font-size: 15px; }
+    .row-input { display: flex; gap: 8px; }
+    .row-input input:first-child { flex: 2; }
+    .row-input input:last-child { flex: 1; }
+
+    button { width: 100%; padding: 14px; font-size: 16px; font-weight: bold; color: white; border: none; border-radius: 8px; cursor: pointer; margin-top: 10px; }
+    .btn-primary { background: #1a73e8; }
+    .btn-scan { background: #0f9d58; font-size: 18px; }
+    .btn-done { background: #f4b400; color: #111; font-size: 18px; }
+    .btn-logout { background: #d93025; padding: 6px 12px; font-size: 13px; width: auto; float: right; margin-top: 0; }
+    button:disabled { background: #555; color: #999; }
+
+    .hidden { display: none !important; }
+
+    .header-info { text-align: left; background: #2b2b36; padding: 10px 14px; border-radius: 8px; margin-bottom: 8px; overflow: hidden; }
+    .header-info p { margin: 4px 0 2px 0; font-size: 12px; color: #aaa; }
+
+    .camera-wrapper { position: relative; width: 100%; aspect-ratio: 16 / 9; background: #000; border-radius: 8px; overflow: hidden; border: 2px solid #555; margin-top: 6px; }
+    video { width: 100%; height: 100%; object-fit: cover; }
+    .guide-frame { position: absolute; top: 8%; left: 5%; right: 5%; bottom: 8%; border: 1.5px dashed rgba(0, 255, 0, 0.5); pointer-events: none; }
+    
+    .target-corner { position: absolute; width: 28px; height: 28px; border: 3px solid #00ff00; background: rgba(0, 255, 0, 0.15); display: flex; align-items: center; justify-content: center; }
+    .target-corner::after { content: ""; width: 6px; height: 6px; background: #ff0000; border-radius: 50%; }
+    .tl { top: -3px; left: -3px; } .tr { top: -3px; right: -3px; }
+    .bl { bottom: -3px; left: -3px; } .br { bottom: -3px; right: -3px; }
+    .guide-text { position: absolute; bottom: 4px; width: 100%; font-size: 12px; font-weight: bold; color: #00ff00; text-shadow: 1px 1px 3px #000; pointer-events: none; }
+
+    .score-box { background: #2b2b36; padding: 18px; border-radius: 10px; margin: 12px 0; border: 2px solid #0f9d58; }
+    .score-number { font-size: 56px; font-weight: bold; color: #00ff00; margin: 4px 0; }
+    .detail-grid { display: flex; justify-content: space-around; margin-top: 8px; font-size: 16px; }
+    canvas { width: 100%; border-radius: 8px; border: 1px solid #555; margin-top: 8px; }
+  </style>
+</head>
+<body>
+
+  <!-- HALAMAN 1: LOGIN GURU -->
+  <div class="card" id="pageLogin">
+    <h2>🔐 Login Guru</h2>
+    <p style="color:#aaa; font-size:14px;">Masuk untuk memindai LJK</p>
+    <input type="text" id="username" placeholder="Username">
+    <input type="password" id="password" placeholder="Password">
+    <button class="btn-primary" id="btnLogin" onclick="prosesLogin()">MASUK</button>
+    <div id="loginMsg" style="color:#ff5252; margin-top:10px; font-size:14px;"></div>
+  </div>
+
+  <!-- HALAMAN 2: LIVE SCANNER KAMERA -->
+  <div class="card hidden" id="pageScan">
+    <div class="header-info">
+      <button class="btn-logout" onclick="logout()">Keluar</button>
+      <strong id="dispGuru">Nama Guru</strong>
+      <p>Pilih Mata Pelajaran Ujian:</p>
+      <select id="pilihMapel"></select>
+    </div>
+
+    <div class="row-input">
+      <input type="text" id="namaSiswa" placeholder="Nama / No. Absen Siswa...">
+      <input type="text" id="kelasSiswa" placeholder="Kelas (X-A)">
+    </div>
+    
+    <div class="camera-wrapper">
+      <video id="video" autoplay playsinline muted></video>
+      <div class="guide-frame">
+        <div class="target-corner tl"></div>
+        <div class="target-corner tr"></div>
+        <div class="target-corner bl"></div>
+        <div class="target-corner br"></div>
+      </div>
+      <div class="guide-text">Paskan 4 kotak hitam kertas ke 4 titik presisi sudut</div>
+    </div>
+
+    <button class="btn-scan" id="btnScan" disabled onclick="ambilFotoDanKoreksi()">Memuat Kamera & OpenCV...</button>
+    <div id="scanStatus" style="margin-top:10px; color:#ffd700; font-weight:bold; font-size:13px;"></div>
+  </div>
+
+  <!-- HALAMAN 3: HASIL NILAI & TOMBOL SELESAI -->
+  <div class="card hidden" id="pageHasil">
+    <h2 style="margin:0;">Hasil Koreksi LJK</h2>
+    <p id="resNamaSiswa" style="font-size:18px; color:#fff; margin:5px 0 0 0; font-weight:bold;">Nama Siswa</p>
+    <p id="resMapel" style="font-size:14px; color:#aaa; margin:2px 0 10px 0;">Mata Pelajaran</p>
+    
+    <div class="score-box">
+      <div style="font-size:13px; color:#aaa;">NILAI AKHIR</div>
+      <div class="score-number" id="resNilai">0</div>
+      <div class="detail-grid">
+        <span style="color:#00ff00;">✔ Benar: <b id="resBenar">0</b></span>
+        <span style="color:#ff5252;">✖ Salah: <b id="resSalah">0</b></span>
+      </div>
+    </div>
+
+    <p style="font-size:12px; color:#aaa; margin-bottom:4px;">Hasil Pembacaan LJK (Kotak Hijau = Terbaca):</p>
+    <canvas id="canvasOutput"></canvas>
+
+    <button class="btn-done" onclick="kembaliKeScan()">✔ SELESAI (LANJUT SCAN BERIKUTNYA)</button>
+  </div>
+
+  <script>
+    // TEMPEL URL WEB APP APPS SCRIPT ANDA DI BAWAH INI:
+    const API_URL = "TEMPEL_URL_APPS_SCRIPT_ANDA_DISINI";
+
+    let guruAktif = { nama: "" };
+    let cvSiap = false;
+    let video = document.getElementById('video');
+    let canvas = document.getElementById('canvasOutput');
+
+    function onOpenCvReady() {
+      cvSiap = true;
+      cekTombolScan();
+    }
+
+    function cekTombolScan() {
+      const btn = document.getElementById('btnScan');
+      if (cvSiap && video.srcObject) {
+        btn.disabled = false;
+        btn.innerText = "📸 JEPRET & KOREKSI SEKARANG";
+      }
+    }
+
+    async function panggilAPI(payload) {
+      const response = await fetch(API_URL, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" }, // Menghindari preflight CORS error di Apps Script
+        body: JSON.stringify(payload)
+      });
+      return await response.json();
+    }
+
+    async function prosesLogin() {
+      const user = document.getElementById('username').value;
+      const pass = document.getElementById('password').value;
+      const msg = document.getElementById('loginMsg');
+      const btn = document.getElementById('btnLogin');
+
+      if (!user || !pass) {
+        msg.innerText = "Isi username dan password!";
+        return;
+      }
+
+      btn.disabled = true;
+      btn.innerText = "Menghubungkan ke Sheets...";
+      msg.innerText = "";
+
+      try {
+        const res = await panggilAPI({ action: "login", username: user, password: pass });
+        btn.disabled = false;
+        btn.innerText = "MASUK";
+
+        if (res.status) {
+          guruAktif.nama = res.namaGuru;
+          document.getElementById('dispGuru').innerText = res.namaGuru;
+          
+          const selectMapel = document.getElementById('pilihMapel');
+          selectMapel.innerHTML = "";
+          res.daftarMapel.forEach(mapel => {
+            let opt = document.createElement("option");
+            opt.value = mapel;
+            opt.text = mapel;
+            if (mapel.toLowerCase() === res.mapelDefault.toLowerCase()) opt.selected = true;
+            selectMapel.appendChild(opt);
+          });
+          
+          document.getElementById('pageLogin').classList.add('hidden');
+          document.getElementById('pageScan').classList.remove('hidden');
+          nyalakanKamera();
+        } else {
+          msg.innerText = res.pesan;
+        }
+      } catch (err) {
+        btn.disabled = false;
+        btn.innerText = "MASUK";
+        msg.innerText = "Gagal terhubung ke server: " + err.message;
+      }
+    }
+
+    function logout() {
+      guruAktif = { nama: "" };
+      document.getElementById('password').value = "";
+      document.getElementById('pageScan').classList.add('hidden');
+      document.getElementById('pageLogin').classList.remove('hidden');
+    }
+
+    function nyalakanKamera() {
+      const status = document.getElementById('scanStatus');
+      navigator.mediaDevices.getUserMedia({ 
+        video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } },
+        audio: false
+      })
+      .then(stream => { 
+        video.srcObject = stream;
+        video.play();
+        cekTombolScan();
+      })
+      .catch(err => { 
+        status.innerText = "Izin kamera ditolak: " + err.message;
+      });
+    }
+
+    async function ambilFotoDanKoreksi() {
+      const status = document.getElementById('scanStatus');
+      const btn = document.getElementById('btnScan');
+      const namaSiswa = document.getElementById('namaSiswa').value;
+      const kelasSiswa = document.getElementById('kelasSiswa').value;
+      const mapelDipilih = document.getElementById('pilihMapel').value;
+
+      btn.disabled = true;
+      status.innerText = "⏳ Membaca & menyimpan ke Sheets...";
+
+      let vw = video.videoWidth;
+      let vh = video.videoHeight;
+      canvas.width = 1000;
+      canvas.height = 450;
+      let ctx = canvas.getContext('2d');
+      ctx.drawImage(video, vw * 0.05, vh * 0.08, vw * 0.90, vh * 0.84, 0, 0, 1000, 450);
+
+      let jawabanTerbaca = bacaBulatan5Kolom(canvas);
+
+      try {
+        const res = await panggilAPI({
+          action: "simpan",
+          namaSiswa: namaSiswa,
+          kelasSiswa: kelasSiswa,
+          namaGuru: guruAktif.nama,
+          mapelDipilih: mapelDipilih,
+          jawabanArray: jawabanTerbaca
+        });
+
+        btn.disabled = false;
+        status.innerText = "";
+
+        if (res.status) {
+          document.getElementById('resNamaSiswa').innerText = res.namaSiswa + " (" + res.kelas + ")";
+          document.getElementById('resMapel').innerText = "Mapel: " + res.mapel;
+          document.getElementById('resNilai').innerText = res.nilai;
+          document.getElementById('resBenar').innerText = res.benar;
+          document.getElementById('resSalah').innerText = res.salah;
+
+          document.getElementById('pageScan').classList.add('hidden');
+          document.getElementById('pageHasil').classList.remove('hidden');
+        } else {
+          status.innerText = "Error: " + res.pesan;
+        }
+      } catch (err) {
+        btn.disabled = false;
+        status.innerText = "Gagal mengirim data: " + err.message;
+      }
+    }
+
+    function kembaliKeScan() {
+      document.getElementById('namaSiswa').value = "";
+      document.getElementById('pageHasil').classList.add('hidden');
+      document.getElementById('pageScan').classList.remove('hidden');
+    }
+
+    function bacaBulatan5Kolom(canvasElement) {
+      let src = cv.imread(canvasElement);
+      let gray = new cv.Mat();
+      let thresh = new cv.Mat();
+      
+      cv.cvtColor(src, gray, cv.COLOR_RGBA2GRAY, 0);
+      cv.GaussianBlur(gray, gray, new cv.Size(5, 5), 0);
+      cv.adaptiveThreshold(gray, thresh, 255, cv.ADAPTIVE_THRESH_GAUSSIAN_C, cv.THRESH_BINARY_INV, 25, 14);
+
+      let hasilJawaban = [];
+      const opsi = ['A', 'B', 'C', 'D', 'E'];
+
+      let marginKiri = 65;
+      let lebarKolom = 188;
+      let jarakOpsi = 23;
+      let marginAtas = 45;
+      let jarakBaris = 38;
+      let ukuranKotak = 16;
+
+      for (let col = 0; col < 5; col++) {
+        let startX = marginKiri + (col * lebarKolom);
+        for (let row = 0; row < 10; row++) {
+          let y = Math.round(marginAtas + (row * jarakBaris));
+          let maxPikselHitam = 0;
+          let jawabanTerpilih = "-";
+          let koordinatTerpilih = null;
+
+          for (let opt = 0; opt < 5; opt++) {
+            let x = Math.round(startX + (opt * jarakOpsi));
+            let rect = new cv.Rect(x - ukuranKotak/2, y - ukuranKotak/2, ukuranKotak, ukuranKotak);
+            let roi = thresh.roi(rect);
+            let jumlahPikselHitam = cv.countNonZero(roi);
+            roi.delete();
+
+            cv.circle(src, new cv.Point(x, y), 2, [255, 0, 0, 255], -1);
+
+            if (jumlahPikselHitam > 70 && jumlahPikselHitam > maxPikselHitam) {
+              maxPikselHitam = jumlahPikselHitam;
+              jawabanTerpilih = opsi[opt];
+              koordinatTerpilih = { x: x, y: y };
+            }
+          }
+
+          if (koordinatTerpilih) {
+            cv.rectangle(
+              src,
+              new cv.Point(koordinatTerpilih.x - 10, koordinatTerpilih.y - 10),
+              new cv.Point(koordinatTerpilih.x + 10, koordinatTerpilih.y + 10),
+              [0, 255, 0, 255], 2
+            );
+          }
+          hasilJawaban.push(jawabanTerpilih);
+        }
+      }
+
+      cv.imshow('canvasOutput', src);
+      src.delete(); gray.delete(); thresh.delete();
+      return hasilJawaban;
+    }
+  </script>
+</body>
+</html>
