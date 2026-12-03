@@ -106,8 +106,7 @@
   </div>
 
   <script>
-    // TEMPEL URL WEB APP APPS SCRIPT ANDA DI BAWAH INI:
-    const API_URL = "https://script.google.com/macros/s/AKfycbzftri3Dg3v6BsvAycHmMp9qQgAWTAdoyvx5wB-iFSnz1WfXvVK_DJFI84drn7lHjI/exec";
+    const API_URL = "https://google.com";
 
     let guruAktif = { nama: "" };
     let cvSiap = false;
@@ -130,7 +129,7 @@
     async function panggilAPI(payload) {
       const response = await fetch(API_URL, {
         method: "POST",
-        headers: { "Content-Type": "text/plain;charset=utf-8" }, // Menghindari preflight CORS error di Apps Script
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
         body: JSON.stringify(payload)
       });
       return await response.json();
