@@ -292,24 +292,30 @@
         let startX = marginKiri + (col * lebarKolom);
         for (let row = 0; row < 10; row++) {
           let y = Math.round(marginAtas + (row * jarakBaris));
-          let maxPikselHitam = 0;
           let jawabanTerpilih = "-";
           let koordinatTerpilih = null;
 
+          // Kumpulkan nilai kegelapan semua 5 opsi dulu
+          let values = [];
           for (let opt = 0; opt < 5; opt++) {
             let x = Math.round(startX + (opt * jarakOpsi));
             let rect = new cv.Rect(x - ukuranKotak/2, y - ukuranKotak/2, ukuranKotak, ukuranKotak);
             let roi = thresh.roi(rect);
-            let jumlahPikselHitam = cv.countNonZero(roi);
+            values.push(cv.countNonZero(roi));
             roi.delete();
-
             cv.circle(src, new cv.Point(x, y), 2, [255, 0, 0, 255], -1);
+          }
 
-            if (jumlahPikselHitam > 70 && jumlahPikselHitam > maxPikselHitam) {
-              maxPikselHitam = jumlahPikselHitam;
-              jawabanTerpilih = opsi[opt];
-              koordinatTerpilih = { x: x, y: y };
-            }
+          // Validasi: opsi tercentang harus jauh lebih gelap dari rata-rata baris
+          let maxVal = Math.max.apply(null, values);
+          let avgVal = values.reduce((a, b) => a + b, 0) / values.length;
+          const MIN_ABS = 90;        // minimal piksel hitam absolut
+          const RATIO_THRESH = 1.7;  // harus 1.7x lebih gelap dari rata-rata
+
+          if (maxVal >= MIN_ABS && maxVal >= avgVal * RATIO_THRESH) {
+            let maxIdx = values.indexOf(maxVal);
+            jawabanTerpilih = opsi[maxIdx];
+            koordinatTerpilih = { x: Math.round(startX + (maxIdx * jarakOpsi)), y: y };
           }
 
           if (koordinatTerpilih) {
